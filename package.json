@@ -1,0 +1,17 @@
+{
+  "name": "defesas-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Dez defesas de um app web, cada uma com o teste que falha se ela for removida.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning --import tsx src/index.ts",
+    "test": "node --disable-warning=ExperimentalWarning --import tsx --test tests/*.test.ts",
+    "provar": "node --disable-warning=ExperimentalWarning --import tsx scripts/provar.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": { "@types/node": "^22.20.8", "typescript": "^5.9.3" },
+  "dependencies": { "tsx": "^4.23.16" }
+}
