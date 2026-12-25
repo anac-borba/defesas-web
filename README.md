@@ -2,6 +2,9 @@
 
 [![Testes](https://github.com/anac-borba/defesas-web/actions/workflows/testes.yml/badge.svg)](https://github.com/anac-borba/defesas-web/actions/workflows/testes.yml)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6)
+![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-555)
+
+*Read in English: [README.en.md](README.en.md)*
 
 Um app pequeno de recados e notas, com contas, cupons, anexos e prévia de links, feito para mostrar **dez defesas de um app web** sem framework nenhum: cada uma em poucas linhas, com o motivo e o teste que a protege.
 
