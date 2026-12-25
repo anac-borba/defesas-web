@@ -12,6 +12,6 @@
     "provar": "node --disable-warning=ExperimentalWarning --import tsx scripts/provar.ts",
     "typecheck": "tsc --noEmit"
   },
-  "devDependencies": { "@types/node": "^22.20.8", "typescript": "^5.9.3" },
+  "devDependencies": { "@types/node": "^22.20.8", "typescript": "^7.1.2" },
   "dependencies": { "tsx": "^4.23.16" }
 }
