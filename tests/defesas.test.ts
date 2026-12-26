@@ -223,3 +223,23 @@ test('pedidos malformados recebem uma resposta curta, sem detalhes do servidor',
   const r = await pedir('GET', '//', {});
   assert.ok(r.codigo < 500 && !/node:|at /.test(r.texto));
 });
+
+describe('dados repetidos, vazios ou invisíveis não entram', () => {
+  test('o mesmo nome com outra caixa, acento montado ou espaços a mais já está em uso', async () => {
+    await conta('Conceição Lima');
+    for (const nome of ['CONCEIÇÃO LIMA', 'conceição lima', 'Conceição  Lima', 'Conceição Lima'.normalize('NFD')]) assert.equal((await pedir('POST', '/contas', { corpo: { nome, senha: SENHA } })).codigo, 409, nome);
+    assert.equal((await pedir('POST', '/entrar', { corpo: { nome: 'CONCEIÇÃO  lima', senha: SENHA } })).codigo, 303);
+  });
+  test('nome só de pontos e recado sem nada visível são recusados', async () => {
+    assert.equal((await pedir('POST', '/contas', { corpo: { nome: '...', senha: SENHA } })).codigo, 400);
+    const s = await conta('Vazia');
+    for (const texto of ['', '   ', '\0', '\u200b']) assert.equal((await pedir('POST', '/recados', { sessao: s, corpo: { texto } })).codigo, 400);
+  });
+  test('clique duplo publica e guarda uma vez só', async () => {
+    const s = await conta('Apressada');
+    const envios = await Promise.all([1, 2, 3].map(() => pedir('POST', '/notas', { sessao: s, corpo: { texto: 'uma vez só' } })));
+    assert.equal(new Set(envios.map((r) => r.cabecalhos.location)).size, 1);
+    await Promise.all([1, 2, 3].map(() => pedir('POST', '/recados', { sessao: s, corpo: { texto: 'recado único' } })));
+    assert.equal(banco.recados('recado único').length, 1);
+  });
+});

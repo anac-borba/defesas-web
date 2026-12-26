@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { dentroDe } from './anexos.ts';
-import { type Banco, type Pessoa, VIDA } from './banco.ts';
+import { type Banco, chaveDoNome, type Pessoa, VIDA } from './banco.ts';
 import type { Html } from './html.ts';
 import { paginaEntrar, paginaErro, paginaMural, paginaNota } from './paginas.ts';
 import { Recusado, titulo } from './rede.ts';
@@ -44,7 +44,7 @@ export function criarApp({ banco, anexos, https = false, titulo: ler = titulo }:
   const ir = (res: ServerResponse, para: string, extra: Record<string, string> = {}) => { res.writeHead(303, { ...CABECALHOS, Location: para, ...extra }); res.end(); };
 
   async function entrar(req: IncomingMessage, res: ServerResponse) {
-    const f = await formulario(req), nome = (f.nome ?? '').trim().slice(0, 40), ip = req.socket.remoteAddress ?? '', chave = nome.toLowerCase();
+    const f = await formulario(req), nome = (f.nome ?? '').trim().slice(0, 40), ip = req.socket.remoteAddress ?? '', chave = chaveDoNome(nome);
     const espera = Math.max(porNome.espera(chave), porEndereco.espera(ip));
     if (espera) throw new Falha(429, `muitas tentativas; espere ${Math.ceil(espera / 60)} min`);
     const p = banco.porNome(nome);
@@ -59,8 +59,8 @@ export function criarApp({ banco, anexos, https = false, titulo: ler = titulo }:
   }
 
   async function criarConta(req: IncomingMessage, res: ServerResponse) {
-    const f = await formulario(req), nome = (f.nome ?? '').trim(), senha = f.senha ?? '';
-    if (!/^[\p{L}\p{N} ._-]{2,40}$/u.test(nome) || senha.length < 10 || senha.length > 200) return mandar(res, 400, paginaEntrar('Use um nome de 2 a 40 letras e uma senha de pelo menos 10.'));
+    const f = await formulario(req), nome = (f.nome ?? '').normalize('NFC').replace(/\s+/g, ' ').trim(), senha = f.senha ?? '';
+    if (!/^[\p{L}\p{N} ._-]{2,40}$/u.test(nome) || !/[\p{L}\p{N}]/u.test(nome) || senha.length < 10 || senha.length > 200) return mandar(res, 400, paginaEntrar('Use um nome de 2 a 40 letras e uma senha de pelo menos 10.'));
     const id = banco.criarPessoa(nome, await guardar(senha));
     if (id === null) return mandar(res, 409, paginaEntrar('Esse nome já está em uso.'));
     ir(res, '/', { 'Set-Cookie': cookie(banco.abrirSessao(id), VIDA) });
@@ -72,7 +72,7 @@ export function criarApp({ banco, anexos, https = false, titulo: ler = titulo }:
     if (rota === 'POST /sair') { banco.fecharSessao(biscoito(req, NOME)!); return ir(res, '/', { 'Set-Cookie': cookie('', 0) }); }
     if (rota === 'POST /recados' || rota === 'POST /notas') {
       const texto = ((await formulario(req)).texto ?? '').trim().slice(0, 1000);
-      if (!texto) throw new Falha(400, 'escreva alguma coisa');
+      if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(texto)) throw new Falha(400, 'escreva alguma coisa');
       if (rota === 'POST /recados') { banco.criarRecado(eu.id, texto); return ir(res, '/'); }
       return ir(res, `/notas/${banco.criarNota(eu.id, texto)}`);
     }

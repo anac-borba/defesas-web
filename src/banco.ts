@@ -15,17 +15,21 @@ const marcaDe = (token: string) => createHash('sha256').update(token).digest('he
 /** Só estes campos a própria pessoa pode mudar. Um campo novo na tabela não entra aqui sozinho. */
 const EDITAVEIS = ['bio'] as const;
 
+/** "JOSÉ", "josé" e "José" com espaços a mais são o mesmo nome. O NOCASE do SQLite só entende letras sem acento. */
+export const chaveDoNome = (nome: string) => nome.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+
 export class Banco {
   readonly db: DatabaseSync;
-  constructor(caminho = ':memory:', private agora = () => Date.now()) { this.db = new DatabaseSync(caminho); this.db.exec('PRAGMA journal_mode=WAL;' + ESQUEMA); }
+  constructor(caminho = ':memory:', private agora = () => Date.now()) { this.db = new DatabaseSync(caminho); this.db.exec('PRAGMA journal_mode=WAL;' + ESQUEMA); this.db.function('chave_do_nome', { deterministic: true }, (n) => chaveDoNome(String(n))); }
 
   criarPessoa(nome: string, senha: string): number | null {
+    if (this.porNome(nome)) return null;
     try { return Number(this.db.prepare('INSERT INTO pessoas (nome, senha) VALUES (?, ?)').run(nome, senha).lastInsertRowid); } catch (e) {
       if (String((e as Error).message).includes('UNIQUE')) return null;
       throw e;
     }
   }
-  porNome(nome: string) { return this.db.prepare('SELECT id, senha FROM pessoas WHERE nome = ?').get(nome) as { id: number; senha: string } | undefined; }
+  porNome(nome: string) { return this.db.prepare('SELECT id, senha FROM pessoas WHERE chave_do_nome(nome) = ? ORDER BY nome = ? DESC LIMIT 1').get(chaveDoNome(nome), nome) as { id: number; senha: string } | undefined; }
 
   /** O token vai para o navegador e só a marca dele fica no banco: quem copiar o banco não entra na conta de ninguém. */
   abrirSessao(pessoa: number): string {
@@ -40,12 +44,21 @@ export class Banco {
   }
   fecharSessao(token: string): void { this.db.prepare('DELETE FROM sessoes WHERE marca = ?').run(marcaDe(token)); }
 
-  criarNota(pessoa: number, texto: string): number { return Number(this.db.prepare('INSERT INTO notas (pessoa, texto) VALUES (?, ?)').run(pessoa, texto).lastInsertRowid); }
+  /** Clique duplo ou página reenviada: se a última nota da pessoa já é esta, não cria outra. */
+  criarNota(pessoa: number, texto: string): number {
+    const ultima = this.db.prepare('SELECT id, texto FROM notas WHERE pessoa = ? ORDER BY id DESC LIMIT 1').get(pessoa) as { id: number; texto: string } | undefined;
+    if (ultima?.texto === texto) return ultima.id;
+    return Number(this.db.prepare('INSERT INTO notas (pessoa, texto) VALUES (?, ?)').run(pessoa, texto).lastInsertRowid);
+  }
   /** O dono faz parte da consulta, então esquecer de conferir depois não abre a nota de outra pessoa. */
   nota(id: number, pessoa: number) { return this.db.prepare('SELECT id, texto FROM notas WHERE id = ? AND pessoa = ?').get(id, pessoa) as { id: number; texto: string } | undefined; }
   notas(pessoa: number) { return this.db.prepare('SELECT id, texto FROM notas WHERE pessoa = ? ORDER BY id DESC LIMIT 50').all(pessoa) as { id: number; texto: string }[]; }
 
-  criarRecado(pessoa: number, texto: string): void { this.db.prepare('INSERT INTO recados (pessoa, texto) VALUES (?, ?)').run(pessoa, texto); }
+  criarRecado(pessoa: number, texto: string): void {
+    const ultimo = this.db.prepare('SELECT pessoa, texto FROM recados ORDER BY id DESC LIMIT 1').get() as { pessoa: number; texto: string } | undefined;
+    if (ultimo?.pessoa === pessoa && ultimo.texto === texto) return;
+    this.db.prepare('INSERT INTO recados (pessoa, texto) VALUES (?, ?)').run(pessoa, texto);
+  }
   recados(busca = '') {
     return this.db.prepare("SELECT r.id, r.texto, p.nome FROM recados r JOIN pessoas p ON p.id = r.pessoa WHERE r.texto LIKE ? ESCAPE '\\' ORDER BY r.id DESC LIMIT 50")
       .all(`%${busca.replace(/[\\%_]/g, '\\$&')}%`) as { id: number; texto: string; nome: string }[];
