@@ -42,11 +42,11 @@ jobs:
         run: GOTOOLCHAIN=auto GOBIN="$RUNNER_TEMP" go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
       - name: Montar a lista de componentes
         run: |
-          "$RUNNER_TEMP/osv-scanner" scan source -r --all-packages --format cyclonedx-1-5 --output-file componentes.cdx.json . || codigo=$?
+          "$RUNNER_TEMP/osv-scanner" scan source -r --all-packages --format cyclonedx-1-5 --output-file "$RUNNER_TEMP/componentes.cdx.json" . || codigo=$?
           case "${codigo:-0}" in 0|1) echo "TEM=sim" >> "$GITHUB_ENV" ;; 128) echo "Este projeto não usa bibliotecas de fora." ;; *) exit "$codigo" ;; esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: env.TEM == 'sim'
-        with: {name: componentes, path: componentes.cdx.json, retention-days: 90, if-no-files-found: error}
+        with: {name: componentes, path: "${{ runner.temp }}/componentes.cdx.json", retention-days: 90, if-no-files-found: error}
       - name: Procurar falhas conhecidas
         if: env.TEM == 'sim'
         run: '"$RUNNER_TEMP/osv-scanner" scan source -r .'
