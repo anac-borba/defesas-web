@@ -1,0 +1,52 @@
+name: Verificar segredos e bibliotecas
+
+on:
+  workflow_call:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '30 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  segredos:
+    name: Segredos no histórico
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSAO: 8.30.1
+      SOMA: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0, persist-credentials: false}
+      - name: Baixar o Gitleaks e conferir a soma
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v$VERSAO/gitleaks_${VERSAO}_linux_x64.tar.gz"
+          echo "$SOMA  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+      - name: Procurar senhas e chaves em todos os commits
+        run: '"$RUNNER_TEMP/gitleaks" git --no-banner --redact --verbose .'
+
+  bibliotecas:
+    name: Falhas conhecidas e lista de componentes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Instalar o OSV-Scanner
+        run: GOTOOLCHAIN=auto GOBIN="$RUNNER_TEMP" go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+      - name: Montar a lista de componentes
+        run: |
+          "$RUNNER_TEMP/osv-scanner" scan source -r --all-packages --format cyclonedx-1-5 --output-file componentes.cdx.json . || codigo=$?
+          case "${codigo:-0}" in 0|1) echo "TEM=sim" >> "$GITHUB_ENV" ;; 128) echo "Este projeto não usa bibliotecas de fora." ;; *) exit "$codigo" ;; esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.TEM == 'sim'
+        with: {name: componentes, path: componentes.cdx.json, retention-days: 90, if-no-files-found: error}
+      - name: Procurar falhas conhecidas
+        if: env.TEM == 'sim'
+        run: '"$RUNNER_TEMP/osv-scanner" scan source -r .'
