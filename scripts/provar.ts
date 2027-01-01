@@ -19,7 +19,7 @@ const RETIRADAS: { defesa: string; arquivo: string; de: string; para: string }[]
   { defesa: '5. só a marca da sessão no banco', arquivo: 'banco.ts', de: "createHash('sha256').update(token).digest('hex')", para: 'token' },
   { defesa: '5. troca da sessão ao entrar', arquivo: 'app.ts', de: 'if (antiga) banco.fecharSessao(antiga);', para: '' },
   { defesa: '5. prazo da sessão', arquivo: 'banco.ts', de: 's.ate > ?', para: '? > 0' },
-  { defesa: '6. limite de tentativas', arquivo: 'app.ts', de: 'if (espera) throw', para: 'if (false) throw' },
+  { defesa: '6. limite de tentativas', arquivo: 'app.ts', de: 'if (espera) throw new Falha(429, `muitas tentativas', para: 'if (false) throw new Falha(429, `muitas tentativas' },
   { defesa: '6. mesmo trabalho sem conta', arquivo: 'senha.ts', de: '  const [sal, chave]', para: '  if (guardada === undefined) return false;\n  const [sal, chave]' },
   { defesa: '6. sal por pessoa', arquivo: 'senha.ts', de: 'const sal = randomBytes(16);', para: 'const sal = Buffer.alloc(16);' },
   { defesa: '7. todos os endereços do nome', arquivo: 'rede.ts', de: 'ips.some(interno)', para: 'interno(ips[0]!)' },
