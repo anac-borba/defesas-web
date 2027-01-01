@@ -6,17 +6,17 @@
 
 *Leia em português: [README.md](README.md)*
 
-A small app for messages and notes, with accounts, coupons, attachments and link previews, built to show **ten defenses of a web app** with no framework at all: each one in a few lines, with the reason for it and the test that protects it.
+A small app for messages and notes, with accounts, coupons, attachments and link previews, built to show **twelve defenses of a web app** with no framework at all: each one in a few lines, with the reason for it and the test that protects it.
 
 What sets this project apart is the proof. `npm run provar` **removes one defense at a time**, in a copy of the code, and requires some test to fail. A security test that has never failed guarantees nothing.
 
 ```
-23 protections removed, 23 noticed.
+30 protections removed, 30 noticed.
 ```
 
 The command prints its report in Portuguese; the line above is the translation of its last one.
 
-## The ten defenses
+## The twelve defenses
 
 | # | The risk | The defense | Where |
 |---|---|---|---|
@@ -30,6 +30,8 @@ The command prints its report in Portuguese; the line above is the translation o
 | 8 | An attachment leading to another file on the server | Resolves `..` and links before checking that the file is inside the folder | [`anexos.ts`](src/anexos.ts) |
 | 9 | Using the same coupon many times at once | Checking and spending in the same transaction, with a unique key per person | [`banco.ts`](src/banco.ts) |
 | 10 | Becoming an administrator by sending one extra field | A list of what the person may change, instead of what they may not | [`banco.ts`](src/banco.ts) |
+| 11 | Locking someone out by getting their password wrong on purpose | A browser that has signed in to the account before keeps its own count of mistakes. Mistakes from elsewhere lock only unknown browsers | [`app.ts`](src/app.ts), [`banco.ts`](src/banco.ts) |
+| 12 | A leaked password being enough to get in | A six-digit code (TOTP), asked for before any session exists, valid once and locked after 5 mistakes | [`codigo.ts`](src/codigo.ts), [`app.ts`](src/app.ts) |
 
 ## Running it
 
@@ -46,9 +48,10 @@ The sample coupon is `BEMVINDA`.
 
 ## Limits
 
-- The lock after failed attempts lives in memory: it starts over on restart and is not shared between servers. It also lets someone lock another person's name for 15 minutes.
+- The lock after failed attempts lives in memory: it starts over on restart and is not shared between servers. Someone without their usual browser may still have to wait 15 minutes if another person keeps getting their password wrong.
 - Creating an account reveals whether a name is taken. Hiding that would require confirmation by email.
-- There is no second factor and no password recovery.
+- There is no password recovery, and there are no backup codes for a lost authenticator.
+- The authenticator key is stored as is. Someone who copies the database can generate codes, but still needs the password.
 - This is a study app. In a product, I would use a framework maintained by many people for parts 1, 4 and 5, and keep these tests.
 
 ## License

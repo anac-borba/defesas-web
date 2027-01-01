@@ -6,7 +6,7 @@
 
 *Read in English: [README.en.md](README.en.md)*
 
-Um app pequeno de recados e notas, com contas, cupons, anexos e prévia de links, feito para mostrar **dez defesas de um app web** sem framework nenhum: cada uma em poucas linhas, com o motivo e o teste que a protege.
+Um app pequeno de recados e notas, com contas, cupons, anexos e prévia de links, feito para mostrar **doze defesas de um app web** sem framework nenhum: cada uma em poucas linhas, com o motivo e o teste que a protege.
 
 O que diferencia este projeto é a prova. `npm run provar` **tira uma defesa por vez**, numa cópia do código, e exige que algum teste falhe. Um teste de segurança que nunca falhou não garante nada.
 
@@ -14,10 +14,10 @@ O que diferencia este projeto é a prova. `npm run provar` **tira uma defesa por
 ok       3. dono dentro da consulta → a nota de outra pessoa responde igual a uma que não existe
 ok       7. rede interna → recusa o endereço direto, outras formas de escrever e outros protocolos
 …
-23 proteções retiradas, 23 percebidas.
+30 proteções retiradas, 30 percebidas.
 ```
 
-## As dez defesas
+## As doze defesas
 
 | # | O risco | A defesa | Onde |
 |---|---|---|---|
@@ -31,6 +31,8 @@ ok       7. rede interna → recusa o endereço direto, outras formas de escreve
 | 8 | Um anexo levar a outro arquivo do servidor | Resolve `..` e atalhos antes de conferir se está dentro da pasta | [`anexos.ts`](src/anexos.ts) |
 | 9 | Usar o mesmo cupom várias vezes ao mesmo tempo | Conferir e gastar na mesma transação, com chave única por pessoa | [`banco.ts`](src/banco.ts) |
 | 10 | Virar administradora mandando um campo a mais | Lista do que a pessoa pode mudar, e não do que não pode | [`banco.ts`](src/banco.ts) |
+| 11 | Trancar a conta de alguém errando a senha de propósito | O navegador que já entrou na conta tem a própria contagem de erros. Quem erra de fora tranca só os navegadores desconhecidos | [`app.ts`](src/app.ts), [`banco.ts`](src/banco.ts) |
+| 12 | Uma senha vazada bastar para entrar | Código de seis números (TOTP), pedido antes de existir sessão, que vale uma vez e bloqueia depois de 5 erros | [`codigo.ts`](src/codigo.ts), [`app.ts`](src/app.ts) |
 
 ## Rodar
 
@@ -47,9 +49,10 @@ O cupom de exemplo é `BEMVINDA`.
 
 ## Limites
 
-- O bloqueio por tentativas fica na memória: recomeça ao reiniciar e não é dividido entre servidores. Ele também permite que alguém bloqueie o nome de outra pessoa por 15 minutos.
+- O bloqueio por tentativas fica na memória: recomeça ao reiniciar e não é dividido entre servidores. Quem perder o navegador em que costuma entrar ainda pode ter de esperar 15 minutos, se outra pessoa estiver errando a senha dela.
 - Criar conta diz se um nome já existe. Para esconder isso, seria preciso confirmar por e-mail.
-- Não há segundo fator nem recuperação de senha.
+- Não há recuperação de senha, nem códigos de reserva para quem perder o autenticador.
+- A chave do autenticador fica no banco como veio. Quem copiar o banco consegue gerar os códigos, mas ainda precisa da senha.
 - É um app de estudo. Num produto, eu usaria um framework mantido por muita gente para as partes 1, 4 e 5, e guardaria estes testes.
 
 ## Licença

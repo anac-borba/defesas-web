@@ -2,7 +2,7 @@
   "name": "defesas-web",
   "version": "1.0.0",
   "private": true,
-  "description": "Dez defesas de um app web, cada uma com o teste que falha se ela for removida.",
+  "description": "Doze defesas de um app web, cada uma com o teste que falha se ela for removida.",
   "type": "module",
   "license": "MIT",
   "engines": {

@@ -30,6 +30,13 @@ const RETIRADAS: { defesa: string; arquivo: string; de: string; para: string }[]
   { defesa: '8. atalhos', arquivo: 'anexos.ts', de: 'await realpath(path.resolve(raiz, nome)).catch(() => null)', para: 'path.resolve(raiz, nome)' },
   { defesa: '9. um resgate por pessoa', arquivo: 'banco.ts', de: "const novo = this.db.prepare('INSERT OR IGNORE INTO resgates (codigo, pessoa) VALUES (?, ?)').run(codigo, pessoa).changes;", para: 'const novo = 1;' },
   { defesa: '9. total de usos', arquivo: 'banco.ts', de: ' AND usos > 0', para: '' },
+  { defesa: '11. aparelho conhecido tem a própria conta de erros', arquivo: 'app.ts', de: 'conhecido ? [porAparelho, conhecido]', para: 'false ? [porAparelho, conhecido!]' },
+  { defesa: '11. aparelho de uma pessoa não serve para outra', arquivo: 'banco.ts', de: 'FROM aparelhos WHERE marca = ? AND pessoa = ? AND', para: 'FROM aparelhos WHERE marca = ? AND pessoa <> -? AND' },
+  { defesa: '11. aparelho conhecido também tem limite', arquivo: 'app.ts', de: 'porAparelho = new Tentativas(5)', para: 'porAparelho = new Tentativas(5000)' },
+  { defesa: '12. código pedido antes da sessão', arquivo: 'app.ts', de: 'if (banco.codigoLigado(p!.id)) return', para: 'if (false) return' },
+  { defesa: '12. código vale uma vez', arquivo: 'banco.ts', de: 'AND usado < ?', para: 'AND usado <> -?' },
+  { defesa: '12. limite de códigos errados', arquivo: 'app.ts', de: "porCodigo.errou(String(pessoa));", para: '' },
+  { defesa: '12. código só do momento', arquivo: 'codigo.ts', de: '[atual - 1, atual, atual + 1]', para: '[...Array(20).keys()].map((n) => atual - n)' },
   { defesa: '10. lista de campos', arquivo: 'banco.ts', de: "['bio'] as const", para: "['bio', 'admin', 'saldo'] as const" },
 ];
 

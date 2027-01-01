@@ -1,16 +1,21 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { passoDoCodigo } from './codigo.ts';
 
 const ESQUEMA = `
 CREATE TABLE IF NOT EXISTS pessoas (id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE COLLATE NOCASE, senha TEXT NOT NULL, bio TEXT NOT NULL DEFAULT '', admin INTEGER NOT NULL DEFAULT 0, saldo INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sessoes (marca TEXT PRIMARY KEY, pessoa INTEGER NOT NULL, ate INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS espera_codigo (marca TEXT PRIMARY KEY, pessoa INTEGER NOT NULL, ate INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS aparelhos (marca TEXT PRIMARY KEY, pessoa INTEGER NOT NULL, ate INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS codigos (pessoa INTEGER PRIMARY KEY, segredo TEXT NOT NULL, ligado INTEGER NOT NULL DEFAULT 0, usado INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS notas (id INTEGER PRIMARY KEY, pessoa INTEGER NOT NULL, texto TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS recados (id INTEGER PRIMARY KEY, pessoa INTEGER NOT NULL, texto TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cupons (codigo TEXT PRIMARY KEY, valor INTEGER NOT NULL, usos INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS resgates (codigo TEXT NOT NULL, pessoa INTEGER NOT NULL, PRIMARY KEY (codigo, pessoa));
 `;
 export interface Pessoa { id: number; nome: string; bio: string; admin: number; saldo: number }
-export const VIDA = 7 * 24 * 3600;
+export const VIDA = 7 * 24 * 3600, VIDA_APARELHO = 180 * 24 * 3600, VIDA_ESPERA = 5 * 60;
+type Guardado = 'sessoes' | 'espera_codigo' | 'aparelhos';
 const marcaDe = (token: string) => createHash('sha256').update(token).digest('hex');
 /** Só estes campos a própria pessoa pode mudar. Um campo novo na tabela não entra aqui sozinho. */
 const EDITAVEIS = ['bio'] as const;
@@ -32,12 +37,40 @@ export class Banco {
   porNome(nome: string) { return this.db.prepare('SELECT id, senha FROM pessoas WHERE chave_do_nome(nome) = ? ORDER BY nome = ? DESC LIMIT 1').get(chaveDoNome(nome), nome) as { id: number; senha: string } | undefined; }
 
   /** O token vai para o navegador e só a marca dele fica no banco: quem copiar o banco não entra na conta de ninguém. */
-  abrirSessao(pessoa: number): string {
+  private sortear(onde: Guardado, pessoa: number, vida: number): string {
     const token = randomBytes(32).toString('base64url');
-    this.db.prepare('DELETE FROM sessoes WHERE ate < ?').run(this.agora());
-    this.db.prepare('INSERT INTO sessoes (marca, pessoa, ate) VALUES (?, ?, ?)').run(marcaDe(token), pessoa, this.agora() + VIDA * 1000);
+    this.db.prepare(`DELETE FROM ${onde} WHERE ate < ?`).run(this.agora());
+    this.db.prepare(`INSERT INTO ${onde} (marca, pessoa, ate) VALUES (?, ?, ?)`).run(marcaDe(token), pessoa, this.agora() + vida * 1000);
     return token;
   }
+  abrirSessao(pessoa: number): string { return this.sortear('sessoes', pessoa, VIDA); }
+
+  /** Prova que alguém já entrou nesta conta por este navegador. Sozinha, não deixa entrar. */
+  lembrarAparelho(pessoa: number): string { return this.sortear('aparelhos', pessoa, VIDA_APARELHO); }
+  aparelhoConhecido(token: string | undefined, pessoa: number | undefined): string | null {
+    if (!token || pessoa === undefined) return null;
+    return this.db.prepare('SELECT 1 FROM aparelhos WHERE marca = ? AND pessoa = ? AND ate > ?').get(marcaDe(token), pessoa, this.agora()) ? marcaDe(token) : null;
+  }
+
+  /** Quem acertou a senha e ainda deve o código fica em outra tabela. Nenhuma página olha para ela como sessão. */
+  esperarCodigo(pessoa: number): string { return this.sortear('espera_codigo', pessoa, VIDA_ESPERA); }
+  esperando(token: string | undefined): number | null {
+    if (!token) return null;
+    return (this.db.prepare('SELECT pessoa FROM espera_codigo WHERE marca = ? AND ate > ?').get(marcaDe(token), this.agora()) as { pessoa: number } | undefined)?.pessoa ?? null;
+  }
+  fecharEspera(token: string): void { this.db.prepare('DELETE FROM espera_codigo WHERE marca = ?').run(marcaDe(token)); }
+
+  codigoLigado(pessoa: number): boolean { return !!this.db.prepare('SELECT 1 FROM codigos WHERE pessoa = ? AND ligado = 1').get(pessoa); }
+  prepararCodigo(pessoa: number, segredo: string): boolean {
+    return this.db.prepare('INSERT INTO codigos (pessoa, segredo) VALUES (?, ?) ON CONFLICT (pessoa) DO UPDATE SET segredo = excluded.segredo, usado = 0 WHERE ligado = 0').run(pessoa, segredo).changes === 1;
+  }
+  /** Conferir e gastar o código são o mesmo passo: quem viu o código por cima do ombro não consegue usá-lo de novo. */
+  usarCodigo(pessoa: number, dado: string, ligar = false): boolean {
+    const c = this.db.prepare('SELECT segredo FROM codigos WHERE pessoa = ? AND ligado = ?').get(pessoa, ligar ? 0 : 1) as { segredo: string } | undefined;
+    const passo = c && passoDoCodigo(c.segredo, dado, this.agora());
+    return !!passo && this.db.prepare('UPDATE codigos SET usado = ?, ligado = 1 WHERE pessoa = ? AND usado < ?').run(passo, pessoa, passo).changes === 1;
+  }
+  desligarCodigo(pessoa: number): void { this.db.prepare('DELETE FROM codigos WHERE pessoa = ?').run(pessoa); }
   daSessao(token: string | undefined): Pessoa | null {
     if (!token) return null;
     return (this.db.prepare('SELECT p.id, p.nome, p.bio, p.admin, p.saldo FROM sessoes s JOIN pessoas p ON p.id = s.pessoa WHERE s.marca = ? AND s.ate > ?').get(marcaDe(token), this.agora()) as Pessoa | undefined) ?? null;

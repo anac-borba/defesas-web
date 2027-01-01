@@ -9,6 +9,7 @@ import { after, before, describe, test } from 'node:test';
 import { dentroDe } from '../src/anexos.ts';
 import { criarApp } from '../src/app.ts';
 import { Banco } from '../src/banco.ts';
+import { codigoDe, novoSegredo, passoDoCodigo } from '../src/codigo.ts';
 import { html } from '../src/html.ts';
 import { interno, Recusado, titulo } from '../src/rede.ts';
 import { confere, guardar } from '../src/senha.ts';
@@ -212,6 +213,71 @@ describe('10. a pessoa só muda os campos que são dela', () => {
     assert.equal((await pedir('POST', '/perfil', { sessao: s, corpo: { bio: 'oi', admin: '1', saldo: '9999', nome: 'Ana', id: '1', __proto__x: 'x' } })).codigo, 303);
     const { bio, admin, saldo, nome } = banco.daSessao(s.split('=')[1])!;
     assert.deepEqual({ bio, admin, saldo, nome }, { bio: 'oi', admin: 0, saldo: 0, nome: 'Olga' });
+  });
+});
+
+const cookies = (r: Resposta) => (r.cabecalhos['set-cookie'] ?? []).map((c) => c.split(';')[0]).join('; ');
+const entrar = (nome: string, senha: string, sessao?: string) => pedir('POST', '/entrar', { sessao, corpo: { nome, senha } });
+
+describe('11. o bloqueio não vira arma contra a dona da conta', () => {
+  test('errar a senha de fora tranca os desconhecidos, e não o navegador dela', async () => {
+    const r = await pedir('POST', '/contas', { corpo: { nome: 'Rita', senha: SENHA } }), dela = cookies(r);
+    assert.match(dela, /aparelho=/);
+    for (let i = 0; i < 5; i++) await entrar('Rita', 'errada');
+    assert.equal((await entrar('Rita', SENHA)).codigo, 429, 'de um navegador novo, espera');
+    assert.equal((await entrar('Rita', SENHA, dela)).codigo, 303, 'do navegador dela, entra');
+  });
+  test('o navegador conhecido de uma pessoa não ajuda a tentar a senha de outra', async () => {
+    const sara = cookies(await pedir('POST', '/contas', { corpo: { nome: 'Sara', senha: SENHA } }));
+    await conta('Tina');
+    for (let i = 0; i < 5; i++) await entrar('Tina', 'errada');
+    assert.equal((await entrar('Tina', SENHA, sara)).codigo, 429);
+  });
+  test('quem levar o navegador dela também só tem cinco tentativas', async () => {
+    const r = cookies(await pedir('POST', '/contas', { corpo: { nome: 'Uiara', senha: SENHA } }));
+    for (let i = 0; i < 5; i++) assert.equal((await entrar('Uiara', 'errada', r)).codigo, 401);
+    assert.equal((await entrar('Uiara', SENHA, r)).codigo, 429);
+  });
+});
+
+describe('12. com o código ligado, a senha sozinha não basta', () => {
+  const PASSO = 30_000, agora = () => Math.floor(Date.now() / PASSO);
+  const ligar = async (nome: string) => {
+    const s = await conta(nome), t = (await pedir('POST', '/codigo/novo', { sessao: s })).texto, segredo = /<b>([A-Z2-7 ]+)<\/b>/.exec(t)![1]!.replaceAll(' ', '');
+    assert.equal((await pedir('POST', '/codigo/ligar', { sessao: s, corpo: { codigo: codigoDe(segredo, agora() - 1) } })).codigo, 303);
+    return { s, segredo };
+  };
+  const codigo = (espera: string, c: string) => pedir('POST', '/entrar/codigo', { sessao: espera, corpo: { codigo: c } });
+  test('os códigos são os da RFC 6238', () => {
+    const s = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+    assert.deepEqual([59, 1111111109, 2000000000].map((t) => codigoDe(s, Math.floor(t / 30))), ['287082', '081804', '279037']);
+    assert.match(novoSegredo(), /^[A-Z2-7]{32}$/);
+    const t = 1e12, p = Math.floor(t / PASSO);
+    assert.deepEqual([-2, -1, 0, 1, 2].map((n) => passoDoCodigo(s, codigoDe(s, p + n), t) !== null), [false, true, true, true, false]);
+  });
+  test('depois da senha ainda não há sessão, e o código certo abre', async () => {
+    const { segredo } = await ligar('Vera'), r = await entrar('Vera', SENHA), espera = cookies(r);
+    assert.equal(r.codigo, 200);
+    assert.ok(!/sessao=/.test(espera));
+    assert.equal((await pedir('GET', '/notas/1', { sessao: espera })).codigo, 401);
+    assert.equal((await pedir('GET', '/notas/1', { sessao: espera.replace('espera=', 'sessao=') })).codigo, 401, 'a espera não serve de sessão');
+    const certo = codigoDe(segredo, agora());
+    const dentro = await codigo(espera, certo);
+    assert.equal(dentro.codigo, 303);
+    assert.equal((await pedir('GET', '/', { sessao: dentro.sessao })).texto.includes('Sair de Vera'), true);
+    assert.equal((await codigo(cookies(await entrar('Vera', SENHA)), certo)).codigo, 401, 'o mesmo código não vale de novo');
+  });
+  test('cinco códigos errados bloqueiam, até com o certo', async () => {
+    const { segredo } = await ligar('Wanda'), espera = cookies(await entrar('Wanda', SENHA)), certo = codigoDe(segredo, agora()), errado = certo === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i++) assert.equal((await codigo(espera, errado)).codigo, 401);
+    assert.equal((await codigo(espera, certo)).codigo, 429);
+  });
+  test('desligar também pede o código, e ligado não dá para trocar a chave', async () => {
+    const { s, segredo } = await ligar('Yara');
+    assert.equal((await pedir('POST', '/codigo/novo', { sessao: s })).codigo, 409);
+    assert.equal((await pedir('POST', '/codigo/desligar', { sessao: s, corpo: { codigo: 'abc' } })).codigo, 400);
+    assert.equal((await pedir('POST', '/codigo/desligar', { sessao: s, corpo: { codigo: codigoDe(segredo, agora() + 1) } })).codigo, 303);
+    assert.equal((await entrar('Yara', SENHA)).codigo, 303);
   });
 });
 
